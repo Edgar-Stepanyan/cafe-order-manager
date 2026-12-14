@@ -100,3 +100,12 @@ git push -u origin main
 4. Ճաշացանկում փոխել տվյալ ուտեստի գինը 1 700 դրամի։
 5. Վերադառնալ պատվերին և ցույց տալ, որ դրա ընդհանուր գումարը մնացել է 3 000 դրամ։
 6. Ցուցադրել կարգավիճակի փոփոխումը, պատվերի խմբագրումը և պատվերների զտումը։
+## 🌐 Live Demo
+
+The application is available online:
+
+[**Open Cafe Order Manager**](https://cafe-order-manager-xi.vercel.app/)
+
+## 💻 GitHub Repository
+
+[View Source Code on GitHub](https://github.com/Edgar-Stepanyan/cafe-order-manager)
