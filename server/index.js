@@ -1,80 +1,142 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { pool, initializeDatabase } from './db.js';
 import { calculateOrderTotal, snapshotOrderItems } from './orderService.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.DATA_DIR || path.join(__dirname, 'data');
-const dataFile = path.join(dataDir, 'db.json');
-const seedFile = path.join(__dirname, 'seed.json');
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
 
 app.use(cors());
 app.use(express.json({ limit: '100kb' }));
 
-async function readDb() {
-  try {
-    const raw = await fs.readFile(dataFile, 'utf8');
-    return JSON.parse(raw);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    await fs.mkdir(dataDir, { recursive: true });
-    await fs.copyFile(seedFile, dataFile);
-    return JSON.parse(await fs.readFile(dataFile, 'utf8'));
-  }
-}
-
-async function writeDb(db) {
-  const tempFile = `${dataFile}.tmp`;
-  await fs.writeFile(tempFile, JSON.stringify(db, null, 2), 'utf8');
-  await fs.rename(tempFile, dataFile);
-}
-
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 }
 
-app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'cafe-order-manager-api' });
-});
+function mapMenuItem(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    category: row.category,
+    price: Number(row.price),
+    available: row.available,
+  };
+}
 
-app.get('/api/menu', asyncRoute(async (_req, res) => {
-  const db = await readDb();
-  res.json(db.menu);
+function mapOrderItem(row) {
+  return {
+    id: row.id,
+    menuItemId: row.menu_item_id,
+    name: row.name,
+    quantity: Number(row.quantity),
+    unitPrice: Number(row.unit_price),
+  };
+}
+
+function mapOrder(row, items) {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    customerName: row.customer_name,
+    notes: row.notes,
+    status: row.status,
+    items,
+    total: Number(row.total),
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+  };
+}
+
+async function getMenu(db = pool) {
+  const result = await db.query('SELECT * FROM menu_items ORDER BY id');
+  return result.rows.map(mapMenuItem);
+}
+
+async function getItemsForOrder(orderId, db = pool) {
+  const result = await db.query(
+    'SELECT * FROM order_items WHERE order_id = $1 ORDER BY id',
+    [orderId],
+  );
+  return result.rows.map(mapOrderItem);
+}
+
+async function getOrderById(orderId, db = pool) {
+  const result = await db.query('SELECT * FROM orders WHERE id = $1', [orderId]);
+  if (result.rowCount === 0) return null;
+  const items = await getItemsForOrder(orderId, db);
+  return mapOrder(result.rows[0], items);
+}
+
+async function insertOrderItems(db, orderId, items) {
+  for (const item of items) {
+    await db.query(
+      `INSERT INTO order_items (id, order_id, menu_item_id, name, quantity, unit_price)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [item.id, orderId, item.menuItemId, item.name, item.quantity, item.unitPrice],
+    );
+  }
+}
+
+app.get('/api/health', asyncRoute(async (_req, res) => {
+  await pool.query('SELECT 1');
+  res.json({ status: 'ok', service: 'cafe-order-manager-api', database: 'connected' });
 }));
 
-// Ճաշացանկի գնի փոփոխությունը ազդում է միայն ապագա պատվերների վրա։
+app.get('/api/menu', asyncRoute(async (_req, res) => {
+  res.json(await getMenu());
+}));
+
+// Menu price changes affect future additions/orders, not existing order snapshots.
 app.patch('/api/menu/:id', asyncRoute(async (req, res) => {
-  const db = await readDb();
-  const item = db.menu.find((entry) => entry.id === req.params.id);
-  if (!item) return res.status(404).json({ message: 'Ուտեստը չի գտնվել։' });
+  const currentResult = await pool.query('SELECT * FROM menu_items WHERE id = $1', [req.params.id]);
+  if (currentResult.rowCount === 0) {
+    return res.status(404).json({ message: 'Ուտեստը չի գտնվել։' });
+  }
+
+  const current = currentResult.rows[0];
+  let price = Number(current.price);
+  let available = current.available;
 
   if (req.body.price !== undefined) {
-    const price = Number(req.body.price);
-    if (!Number.isFinite(price) || price <= 0 || price > 1000000) {
+    price = Number(req.body.price);
+    if (!Number.isFinite(price) || price <= 0 || price > 1_000_000) {
       return res.status(400).json({ message: 'Գինը պետք է լինի դրական թիվ։' });
     }
-    item.price = Math.round(price);
+    price = Math.round(price);
   }
-  if (req.body.available !== undefined) item.available = Boolean(req.body.available);
+  if (req.body.available !== undefined) available = Boolean(req.body.available);
 
-  await writeDb(db);
-  res.json(item);
+  const updated = await pool.query(
+    `UPDATE menu_items SET price = $1, available = $2 WHERE id = $3 RETURNING *`,
+    [price, available, req.params.id],
+  );
+  res.json(mapMenuItem(updated.rows[0]));
 }));
 
 app.get('/api/orders', asyncRoute(async (_req, res) => {
-  const db = await readDb();
-  const orders = [...db.orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  res.json(orders);
+  const orderResult = await pool.query('SELECT * FROM orders ORDER BY created_at DESC');
+  if (orderResult.rows.length === 0) return res.json([]);
+
+  const ids = orderResult.rows.map((row) => row.id);
+  const itemResult = await pool.query(
+    'SELECT * FROM order_items WHERE order_id = ANY($1::text[]) ORDER BY id',
+    [ids],
+  );
+  const itemsByOrder = new Map();
+  for (const row of itemResult.rows) {
+    const items = itemsByOrder.get(row.order_id) ?? [];
+    items.push(mapOrderItem(row));
+    itemsByOrder.set(row.order_id, items);
+  }
+
+  res.json(orderResult.rows.map((row) => mapOrder(row, itemsByOrder.get(row.id) ?? [])));
 }));
 
 app.get('/api/orders/:id', asyncRoute(async (req, res) => {
-  const db = await readDb();
-  const order = db.orders.find((entry) => entry.id === req.params.id);
+  const order = await getOrderById(req.params.id);
   if (!order) return res.status(404).json({ message: 'Պատվերը չի գտնվել։' });
   res.json(order);
 }));
@@ -86,76 +148,119 @@ app.post('/api/orders', asyncRoute(async (req, res) => {
     return res.status(400).json({ message: 'Հաճախորդի անունը պետք է պարունակի 2-ից 80 նիշ։' });
   }
 
-  const db = await readDb();
-  let items;
+  const client = await pool.connect();
   try {
-    // Սա է հաստատման պահը․ վերցվում են սերվերի ճաշացանկի ընթացիկ գները։
-    items = snapshotOrderItems(db.menu, req.body.items);
+    await client.query('BEGIN');
+    const menu = await getMenu(client);
+    let items;
+    try {
+      // Confirmation-time snapshot: prices are read from the database menu now.
+      items = snapshotOrderItems(menu, req.body.items);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: error.message });
+    }
+
+    const now = new Date();
+    const order = {
+      id: randomUUID(),
+      orderNumber: String(Date.now()).slice(-7),
+      customerName,
+      notes,
+      status: 'new',
+      items,
+      total: calculateOrderTotal(items),
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+
+    await client.query(
+      `INSERT INTO orders (id, order_number, customer_name, notes, status, total, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [order.id, order.orderNumber, order.customerName, order.notes, order.status, order.total, now, now],
+    );
+    await insertOrderItems(client, order.id, items);
+    await client.query('COMMIT');
+    res.status(201).json(order);
   } catch (error) {
-    return res.status(400).json({ message: error.message });
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-
-  const order = {
-    id: randomUUID(),
-    orderNumber: String(Date.now()).slice(-7),
-    customerName,
-    notes,
-    status: 'new',
-    items,
-    total: calculateOrderTotal(items),
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-
-  db.orders.push(order);
-  await writeDb(db);
-  res.status(201).json(order);
 }));
 
 app.patch('/api/orders/:id', asyncRoute(async (req, res) => {
-  const db = await readDb();
-  const order = db.orders.find((entry) => entry.id === req.params.id);
-  if (!order) return res.status(404).json({ message: 'Պատվերը չի գտնվել։' });
-
-  const allowedStatuses = ['new', 'preparing', 'ready', 'cancelled'];
-  if (req.body.status !== undefined) {
-    if (!allowedStatuses.includes(req.body.status)) {
-      return res.status(400).json({ message: 'Պատվերի կարգավիճակը սխալ է։' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const orderResult = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
+    if (orderResult.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'Պատվերը չի գտնվել։' });
     }
-    order.status = req.body.status;
-  }
-  if (req.body.customerName !== undefined) {
-    const name = String(req.body.customerName).trim();
-    if (name.length < 2 || name.length > 80) {
-      return res.status(400).json({ message: 'Հաճախորդի անունը պետք է պարունակի 2-ից 80 նիշ։' });
-    }
-    order.customerName = name;
-  }
-  if (req.body.notes !== undefined) order.notes = String(req.body.notes).trim();
 
-  if (req.body.items !== undefined) {
-    try {
-      // Քանակը փոխելիս հին գինը պահպանվում է։ Նոր ավելացված ուտեստը
-      // ստանում է ավելացման պահին գործող գինը։
-      order.items = snapshotOrderItems(db.menu, req.body.items, order.items);
-      order.total = calculateOrderTotal(order.items);
-    } catch (error) {
-      return res.status(400).json({ message: error.message });
-    }
-  }
+    const currentRow = orderResult.rows[0];
+    const previousItems = await getItemsForOrder(req.params.id, client);
+    const allowedStatuses = ['new', 'preparing', 'ready', 'cancelled'];
+    let customerName = currentRow.customer_name;
+    let notes = currentRow.notes;
+    let status = currentRow.status;
+    let items = previousItems;
+    let total = Number(currentRow.total);
 
-  order.updatedAt = new Date().toISOString();
-  await writeDb(db);
-  res.json(order);
+    if (req.body.status !== undefined) {
+      if (!allowedStatuses.includes(req.body.status)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: 'Պատվերի կարգավիճակը սխալ է։' });
+      }
+      status = req.body.status;
+    }
+    if (req.body.customerName !== undefined) {
+      customerName = String(req.body.customerName).trim();
+      if (customerName.length < 2 || customerName.length > 80) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: 'Հաճախորդի անունը պետք է պարունակի 2-ից 80 նիշ։' });
+      }
+    }
+    if (req.body.notes !== undefined) notes = String(req.body.notes).trim();
+
+    if (req.body.items !== undefined) {
+      try {
+        const menu = await getMenu(client);
+        // Existing items keep their saved price; only newly added items get today's menu price.
+        items = snapshotOrderItems(menu, req.body.items, previousItems);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: error.message });
+      }
+      total = calculateOrderTotal(items);
+      await client.query('DELETE FROM order_items WHERE order_id = $1', [req.params.id]);
+      await insertOrderItems(client, req.params.id, items);
+    }
+
+    const now = new Date();
+    const updatedResult = await client.query(
+      `UPDATE orders
+       SET customer_name = $1, notes = $2, status = $3, total = $4, updated_at = $5
+       WHERE id = $6
+       RETURNING *`,
+      [customerName, notes, status, total, now, req.params.id],
+    );
+    await client.query('COMMIT');
+    res.json(mapOrder(updatedResult.rows[0], items));
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }));
 
 app.delete('/api/orders/:id', asyncRoute(async (req, res) => {
-  const db = await readDb();
-  const index = db.orders.findIndex((entry) => entry.id === req.params.id);
-  if (index === -1) return res.status(404).json({ message: 'Պատվերը չի գտնվել։' });
-  const [deleted] = db.orders.splice(index, 1);
-  await writeDb(db);
-  res.json({ message: 'Պատվերը ջնջված է։', id: deleted.id });
+  const result = await pool.query('DELETE FROM orders WHERE id = $1 RETURNING id', [req.params.id]);
+  if (result.rowCount === 0) return res.status(404).json({ message: 'Պատվերը չի գտնվել։' });
+  res.json({ message: 'Պատվերը ջնջված է։', id: result.rows[0].id });
 }));
 
 app.use((error, _req, res, _next) => {
@@ -163,6 +268,12 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ message: 'Սերվերի ներքին սխալ։ Փորձեք կրկին։' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Cafe API is running at http://localhost:${PORT}`);
-});
+try {
+  await initializeDatabase();
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Cafe API is running on port ${PORT}; PostgreSQL is connected.`);
+  });
+} catch (error) {
+  console.error('Failed to start the API server:', error);
+  process.exit(1);
+}
