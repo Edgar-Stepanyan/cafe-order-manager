@@ -1,0 +1,111 @@
+{
+  "menu": [
+    {
+      "id": "dish-1",
+      "name": "Կապրեզե սենդվիչ",
+      "description": "Մոցարելլա, լոլիկ, ռեհան և թարմ հաց",
+      "category": "Սենդվիչներ",
+      "price": 1500,
+      "available": true
+    },
+    {
+      "id": "dish-2",
+      "name": "Հավով սենդվիչ",
+      "description": "Հավի ֆիլե, թարմ բանջարեղեն և սոուս",
+      "category": "Սենդվիչներ",
+      "price": 1900,
+      "available": true
+    },
+    {
+      "id": "dish-3",
+      "name": "Կեսար աղցան",
+      "description": "Հավ, հազար, պարմեզան և Կեսար սոուս",
+      "category": "Աղցաններ",
+      "price": 2400,
+      "available": true
+    },
+    {
+      "id": "dish-4",
+      "name": "Կարտոֆիլ ֆրի",
+      "description": "Խրթխրթան կարտոֆիլ՝ պատրաստված տեղում",
+      "category": "Խորտիկներ",
+      "price": 900,
+      "available": true
+    },
+    {
+      "id": "dish-5",
+      "name": "Կապուչինո",
+      "description": "Էսպրեսո և կաթի նուրբ փրփուր",
+      "category": "Ըմպելիքներ",
+      "price": 1100,
+      "available": true
+    },
+    {
+      "id": "dish-6",
+      "name": "Լիմոնադ",
+      "description": "Տնական լիմոնադ՝ կիտրոնով և անանուխով",
+      "category": "Ըմպելիքներ",
+      "price": 1000,
+      "available": true
+    }
+  ],
+  "orders": [
+    {
+      "id": "87b182de-4c0f-4573-87d9-92b9c9cc63b5",
+      "orderNumber": "6327451",
+      "customerName": "ani",
+      "notes": "",
+      "status": "preparing",
+      "items": [
+        {
+          "id": "4dd26d09-f7bf-4713-a8ff-cca269f0ca4c",
+          "menuItemId": "dish-1",
+          "name": "Կապրեզե սենդվիչ",
+          "quantity": 1,
+          "unitPrice": 1500
+        }
+      ],
+      "total": 1500,
+      "createdAt": "2026-12-14T19:25:27.451Z",
+      "updatedAt": "2026-12-14T19:26:28.245Z"
+    },
+    {
+      "id": "fb176300-0830-4300-afb8-e57dbd8a811f",
+      "orderNumber": "6475489",
+      "customerName": "ani",
+      "notes": "",
+      "status": "new",
+      "items": [
+        {
+          "id": "e3b03255-39e8-4ea2-8c34-3f4499786a1d",
+          "menuItemId": "dish-2",
+          "name": "Հավով սենդվիչ",
+          "quantity": 1,
+          "unitPrice": 1900
+        }
+      ],
+      "total": 1900,
+      "createdAt": "2026-12-14T19:27:55.489Z",
+      "updatedAt": "2026-12-14T19:28:00.158Z"
+    },
+    {
+      "id": "369b5fad-fc05-41d1-9227-040ee49a6aaa",
+      "orderNumber": "6543073",
+      "customerName": "ani",
+      "notes": "",
+      "status": "new",
+      "items": [
+        {
+          "id": "3459b0b1-d02c-4391-8db7-99649a0bb1ba",
+          "menuItemId": "dish-3",
+          "name": "Կեսար աղցան",
+          "quantity": 2,
+          "unitPrice": 2400
+        }
+      ],
+      "total": 4800,
+      "createdAt": "2026-12-14T19:29:03.073Z",
+      "updatedAt": "2026-12-14T19:29:03.073Z"
+    }
+  ]
+}

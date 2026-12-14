@@ -1,0 +1,11 @@
+{
+  "menu": [
+    { "id": "dish-1", "name": "Կապրեզե սենդվիչ", "description": "Մոցարելլա, լոլիկ, ռեհան և թարմ հաց", "category": "Սենդվիչներ", "price": 1500, "available": true },
+    { "id": "dish-2", "name": "Հավով սենդվիչ", "description": "Հավի ֆիլե, թարմ բանջարեղեն և սոուս", "category": "Սենդվիչներ", "price": 1900, "available": true },
+    { "id": "dish-3", "name": "Կեսար աղցան", "description": "Հավ, հազար, պարմեզան և Կեսար սոուս", "category": "Աղցաններ", "price": 2400, "available": true },
+    { "id": "dish-4", "name": "Կարտոֆիլ ֆրի", "description": "Խրթխրթան կարտոֆիլ՝ պատրաստված տեղում", "category": "Խորտիկներ", "price": 900, "available": true },
+    { "id": "dish-5", "name": "Կապուչինո", "description": "Էսպրեսո և կաթի նուրբ փրփուր", "category": "Ըմպելիքներ", "price": 1100, "available": true },
+    { "id": "dish-6", "name": "Լիմոնադ", "description": "Տնական լիմոնադ՝ կիտրոնով և անանուխով", "category": "Ըմպելիքներ", "price": 1000, "available": true }
+  ],
+  "orders": []
+}
